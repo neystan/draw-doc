@@ -1,0 +1,203 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>到点自动发提醒短信</title>
+<style>
+:root {
+  --bg: #fff; --fg: #1b1b1b; --dim: #666; --line: #8a8a8a; --rule: #d6d6d6; --soft: #f4f4f4;
+  --new: #1f5fbf; --new-bg: #e9f1fc; --ok: #2c7a43; --ok-bg: #e8f5eb; --warn: #8a6100; --warn-bg: #fcf4dc; --bad: #b3302b; --bad-bg: #fceae8;
+}
+@media (prefers-color-scheme: dark) {
+  :root {
+    --bg: #1c1c1c; --fg: #f0f0f0; --dim: #a3a3a3; --line: #858585; --rule: #404040; --soft: #272727;
+    --new: #7fb0f5; --new-bg: #1d2b3f; --ok: #74c08a; --ok-bg: #1c3023; --warn: #d9b04f; --warn-bg: #352c15; --bad: #ec8079; --bad-bg: #3b2220;
+  }
+}
+* { box-sizing: border-box; }
+body { margin: 0; background: var(--bg); color: var(--fg); font: 16px/1.75 "PingFang SC", "Microsoft YaHei", system-ui, sans-serif; }
+main { max-width: 1040px; margin: 0 auto; padding: 48px 24px 80px; }
+h1 { margin: 0; font-size: 30px; line-height: 1.35; }
+h2 { margin: 56px 0 6px; font-size: 21px; }
+h3 { margin: 28px 0 4px; font-size: 16px; }
+p, ul, ol { max-width: 860px; margin: 8px 0; }
+li { margin: 4px 0; }
+.lead { font-size: 18px; color: var(--dim); }
+.ask { margin-top: 28px; padding: 2px 0 14px; border: solid var(--fg); border-width: 1px 0; }
+.ask h2 { margin-top: 14px; }
+figure { margin: 18px 0 0; }
+figcaption { max-width: 860px; margin-top: 10px; color: var(--dim); font-size: 14px; }
+.wide { overflow-x: auto; }
+table { border-collapse: collapse; margin: 12px 0; }
+th, td { padding: 8px 32px 8px 0; border-bottom: 1px solid var(--rule); text-align: left; vertical-align: top; }
+code, pre { font-family: ui-monospace, "Cascadia Mono", Consolas, monospace; font-size: .92em; }
+code { padding: 1px 4px; background: var(--soft); }
+pre { margin: 12px 0; padding: 12px 16px; background: var(--soft); overflow-x: auto; line-height: 1.6; }
+
+/* 图里的字：h 大字，b 粗字，s 灰色小字；mid 居中，end 靠右 */
+svg { display: block; width: 100%; height: auto; }
+svg text { fill: var(--fg); font-size: 14px; }
+svg .h { font-size: 16px; font-weight: 600; }
+svg .b { font-weight: 600; }
+svg .s { font-size: 12.5px; fill: var(--dim); }
+svg .mid { text-anchor: middle; }
+svg .end { text-anchor: end; }
+/* 图里的框。一种颜色在整份文档里只有一个意思 */
+svg rect { rx: 3px; }
+svg .zone { fill: var(--soft); }                                             /* 一块地方：谁的电脑、哪台机器、哪个阶段 */
+svg .box { fill: var(--bg); stroke: var(--line); stroke-width: 1.4; }        /* 原来就有的 */
+svg .new { fill: var(--new-bg); stroke: var(--new); stroke-width: 1.6; }     /* 这次新加或要改的 */
+svg .ext { fill: var(--bg); stroke: var(--line); stroke-width: 1.4; stroke-dasharray: 5 4; } /* 别人的，我们管不着 */
+svg .ok { fill: var(--ok-bg); stroke: var(--ok); stroke-width: 1.4; }        /* 成了 */
+svg .warn { fill: var(--warn-bg); stroke: var(--warn); stroke-width: 1.4; }  /* 要留意 */
+svg .bad { fill: var(--bad-bg); stroke: var(--bad); stroke-width: 1.4; }     /* 没成 */
+/* 图里的线。放在最后画，不然会被框盖住 */
+svg .ln { fill: none; stroke: var(--fg); stroke-width: 1.4; marker-end: url(#to); }
+svg .dash { stroke: var(--line); stroke-dasharray: 5 4; }                    /* 回话，或者出错时走的路 */
+svg .life { fill: none; stroke: var(--line); stroke-width: 1; stroke-dasharray: 2 4; }
+</style>
+</head>
+<body>
+<main>
+<!-- 下面是一个虚构的例子：内容全部换掉，样式和画法照着用，图不够就照样子再加。 -->
+<h1>到点自动发提醒短信</h1>
+<p class="lead">用户填好内容和时间就可以走，到点由我们发出去。</p>
+
+<!-- 每一条在 md 里都标着“待定”。没有要定的事，就删掉这一块 -->
+<section class="ask">
+<h2>要你定的事</h2>
+<ol>
+<li><b>没发出去，再试几次？</b>我建议 3 次，隔 1 分钟一次。再多的话，用户收到时多半已经晚了。</li>
+</ol>
+</section>
+
+<h2>1. 整个系统：收的管收，发的管发</h2>
+<p>两边只通过数据库打交道，短信平台坏了，用户照样能提交。</p>
+<figure>
+<!-- 架构图：一栏是一块地方；框里写名字和它管什么；线上写传了什么，编号是先后 -->
+<svg viewBox="0 0 1000 312" role="img" aria-label="三栏：用户的浏览器里有网页；我们的服务器里有接口、数据库和这次新加的定时发送；别人的服务是短信平台。网页提交给接口，接口存进数据库，定时发送到点取出，交给短信平台，再记下结果">
+<rect class="zone" x="0" y="0" width="200" height="312"/>
+<rect class="zone" x="224" y="0" width="552" height="312"/>
+<rect class="zone" x="800" y="0" width="200" height="312"/>
+<text class="b mid" x="100" y="30">用户的浏览器</text>
+<text class="b mid" x="500" y="30">我们的服务器</text>
+<text class="b mid" x="900" y="30">别人的服务</text>
+<rect class="box" x="20" y="60" width="160" height="64"/>
+<text class="b mid" x="100" y="88">网页</text>
+<text class="s mid" x="100" y="108">填内容和时间</text>
+<rect class="box" x="268" y="60" width="180" height="64"/>
+<text class="b mid" x="358" y="88">接口</text>
+<text class="s mid" x="358" y="108">检查填得对不对</text>
+<rect class="new" x="552" y="60" width="180" height="64"/>
+<text class="b mid" x="642" y="88">定时发送</text>
+<text class="s mid" x="642" y="108">每分钟看一次</text>
+<rect class="ext" x="820" y="60" width="160" height="64"/>
+<text class="b mid" x="900" y="88">短信平台</text>
+<text class="s mid" x="900" y="108">真正把短信发出去</text>
+<!-- 圆筒是存东西的地方，换位置只改开头的坐标 -->
+<path class="box" d="M410 220v52a90 9 0 0 0 180 0v-52a90 9 0 0 0-180 0a90 9 0 0 0 180 0"/>
+<text class="b mid" x="500" y="252">数据库</text>
+<text class="s mid" x="500" y="271">所有提醒都在这里</text>
+<path class="ln" d="M182 92H264"/>
+<text class="s mid" x="223" y="84">① 提交</text>
+<path class="ln" d="M358 126V246H406"/>
+<text class="s" x="368" y="176">② 存下来</text>
+<path class="ln" d="M592 236H622V128"/>
+<text class="s end" x="612" y="176">③ 到点取出</text>
+<path class="ln" d="M734 92H816"/>
+<text class="s mid" x="776" y="84">④ 发送</text>
+<path class="ln dash" d="M682 126V260H594"/>
+<text class="s" x="692" y="176">⑤ 记下结果</text>
+</svg>
+<figcaption>蓝色是这次新加的，虚线框是别人的服务。</figcaption>
+</figure>
+
+<h2>2. 一条提醒，从提交到发出</h2>
+<figure>
+<!-- 流程图：上面一排是顺利的时候，虚线往下是出错时怎么走 -->
+<svg viewBox="0 0 1000 224" role="img" aria-label="五步：提交、检查并存下、到点取出、发出去、记成已发送；填得不对当场告诉用户；没发出去就过 1 分钟再试，3 次都没成就记成失败">
+<rect class="box" x="2" y="10" width="168" height="64"/>
+<text class="b mid" x="86" y="38">1. 提交</text>
+<text class="s mid" x="86" y="58">内容和时间</text>
+<rect class="box" x="209" y="10" width="168" height="64"/>
+<text class="b mid" x="293" y="38">2. 检查，存下</text>
+<text class="s mid" x="293" y="58">存好就告诉用户</text>
+<rect class="new" x="416" y="10" width="168" height="64"/>
+<text class="b mid" x="500" y="38">3. 到点取出</text>
+<text class="s mid" x="500" y="58">每分钟看一次</text>
+<rect class="new" x="623" y="10" width="168" height="64"/>
+<text class="b mid" x="707" y="38">4. 发出去</text>
+<text class="s mid" x="707" y="58">交给短信平台</text>
+<rect class="ok" x="830" y="10" width="168" height="64"/>
+<text class="b mid" x="914" y="38">5. 记成已发送</text>
+<text class="s mid" x="914" y="58">用户能查到</text>
+<rect class="bad" x="209" y="150" width="168" height="64"/>
+<text class="b mid" x="293" y="178">填得不对</text>
+<text class="s mid" x="293" y="198">当场说哪里错了</text>
+<rect class="warn" x="623" y="150" width="168" height="64"/>
+<text class="b mid" x="707" y="178">没发出去</text>
+<text class="s mid" x="707" y="198">过 1 分钟再试</text>
+<rect class="bad" x="830" y="150" width="168" height="64"/>
+<text class="b mid" x="914" y="178">3 次都没成</text>
+<text class="s mid" x="914" y="198">记成失败，告诉用户</text>
+<path class="ln" d="M172 42H205"/>
+<path class="ln" d="M379 42H412"/>
+<path class="ln" d="M586 42H619"/>
+<path class="ln" d="M793 42H826"/>
+<path class="ln dash" d="M293 76V146"/>
+<path class="ln dash" d="M680 76V146"/>
+<path class="ln dash" d="M734 148V78"/>
+<path class="ln dash" d="M793 182H826"/>
+</svg>
+</figure>
+
+<h2>3. 谁先找谁：用户只等前半段</h2>
+<figure>
+<!-- 几方来回说话时用：一根竖线是一方，从上往下是时间，虚线是回话 -->
+<svg viewBox="0 0 1000 332" role="img" aria-label="前半段：用户把内容和时间交给接口，接口存一条，回用户收到了；后半段：定时发送从数据库取出到点的，请短信平台发，再把结果记回数据库">
+<rect class="zone" x="0" y="58" width="1000" height="122"/>
+<text class="b" x="12" y="84">① 提交</text>
+<text class="b" x="12" y="210">② 发送</text>
+<path class="life" d="M110 44V328M305 44V328M500 44V328M695 44V328M890 44V328"/>
+<rect class="box" x="40" y="4" width="140" height="38"/>
+<text class="b mid" x="110" y="28">用户</text>
+<rect class="box" x="235" y="4" width="140" height="38"/>
+<text class="b mid" x="305" y="28">接口</text>
+<rect class="box" x="430" y="4" width="140" height="38"/>
+<text class="b mid" x="500" y="28">数据库</text>
+<rect class="new" x="625" y="4" width="140" height="38"/>
+<text class="b mid" x="695" y="28">定时发送</text>
+<rect class="ext" x="820" y="4" width="140" height="38"/>
+<text class="b mid" x="890" y="28">短信平台</text>
+<path class="ln" d="M112 98H301"/>
+<text class="mid" x="207" y="90">内容和时间</text>
+<path class="ln" d="M307 128H496"/>
+<text class="mid" x="402" y="120">存一条</text>
+<path class="ln dash" d="M303 160H114"/>
+<text class="s mid" x="207" y="152">收到了，可以走了</text>
+<path class="ln" d="M502 224H691"/>
+<text class="mid" x="597" y="216">到点的取出来</text>
+<path class="ln" d="M697 254H886"/>
+<text class="mid" x="792" y="246">请发这一条</text>
+<path class="ln dash" d="M888 284H699"/>
+<text class="s mid" x="792" y="276">发好了</text>
+<path class="ln" d="M693 314H504"/>
+<text class="mid" x="597" y="306">记成已发送</text>
+</svg>
+</figure>
+
+<h2>4. 分三步做</h2>
+<div class="wide">
+<table>
+<tr><th>步骤</th><th>做完能看到什么</th></tr>
+<tr><td>第 1 步：能提交</td><td>填一条，数据库里有</td></tr>
+<tr><td>第 2 步：能发</td><td>到点一分钟内，手机收到</td></tr>
+<tr><td>第 3 步：发不出去</td><td>关掉短信平台，试 3 次后记成失败</td></tr>
+</table>
+</div>
+</main>
+<!-- 箭头，全页共用 -->
+<svg width="0" height="0" style="position:absolute" aria-hidden="true"><defs><marker id="to" viewBox="0 0 10 10" refX="8.5" refY="5" markerWidth="8" markerHeight="8" orient="auto-start-reverse"><path d="M1 1L9 5L1 9" fill="none" stroke="context-stroke" stroke-width="1.6"/></marker></defs></svg>
+</body>
+</html>
