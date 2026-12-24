@@ -1,0 +1,11 @@
+{
+  "name": "pen",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "build": "node build.mjs"
+  },
+  "devDependencies": {
+    "rolldown": "1.3.4"
+  }
+}
